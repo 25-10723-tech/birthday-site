@@ -140,17 +140,17 @@
        [Supabase 연결 설정] - 본인의 URL과 KEY로 수정하세요!
        ========================================================= */
     const SUPABASE_URL = "https://bhqdgiwxzidckrnqbkci.supabase.co";
-    const SUPABASE_ANON_KEY = "Ysb_publishable_IyxxkWpgqt2-6iWT0OZTbg_hxe8Byxa";
-    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJocWRnaXd4emlkY2tybnFia2NpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxODA1MTQsImV4cCI6MjEwMjc1NjUxNH0.P8T1cpSiVtHYxMg1ER9OIhE4_SqPiy5puD4rGyrVlJw";
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     const postitDesigns = [
-      { id: 'design1', name: '디자인1', bgImage: '메모지1.jpg' },
-      { id: 'design2', name: '디자인2', bgImage: '메모지2.jpg' },
-      { id: 'design3', name: '디자인3', bgImage: '메모지3.jpg' },
-      { id: 'design4', name: '디자인4', bgImage: '메모지4.jpg' },
-      { id: 'design5', name: '디자인5', bgImage: '메모지5.jpg' },
-      { id: 'design6', name: '디자인6', bgImage: '메모지6.jpg' },
-      { id: 'design7', name: '디자인7', bgImage: '메모지7.jpg' }
+      { id: 'design1', name: '디자인1', bgImage: 'memo1.jpg' },
+      { id: 'design2', name: '디자인2', bgImage: 'memo2.jpg' },
+      { id: 'design3', name: '디자인3', bgImage: 'memo3.jpg' },
+      { id: 'design4', name: '디자인4', bgImage: 'memo4.jpg' },
+      { id: 'design5', name: '디자인5', bgImage: 'memo5.jpg' },
+      { id: 'design6', name: '디자인6', bgImage: 'memo6.jpg' },
+      { id: 'design7', name: '디자인7', bgImage: 'memo7.jpg' }
     ];
 
     const rouletteItems = [
@@ -220,7 +220,7 @@
       }
 
       // Supabase 테이블에 데이터 등록
-      const { error } = await supabase
+      const { error } = await supabaseClient
         .from('messages')
         .insert([{ month, author, message, bg_image: selectedDesign }]);
 
@@ -242,7 +242,7 @@
       const month = document.getElementById('month-select').value;
       const board = document.getElementById('board');
 
-      const { data, error } = await supabase
+      const { data, error } = await supabaseClient
         .from('messages')
         .select('*')
         .eq('month', month)
@@ -277,7 +277,7 @@
        [Supabase DB] 실시간 감지 (다른 사람이 쓰면 즉시 반영)
        ========================================================= */
     function subscribeRealtime() {
-      supabase
+      supabaseClient
         .channel('public:messages')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => {
           const currentMonth = document.getElementById('month-select').value;
