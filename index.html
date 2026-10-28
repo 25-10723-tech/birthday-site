@@ -53,6 +53,36 @@
     }
     .input-box textarea { resize: none; height: 60px; }
 
+    /* 글쓰기/그림 모드 전환 */
+    .letter-mode-toggle {
+      display: flex; gap: 8px; margin-bottom: 12px;
+    }
+    .mode-btn {
+      flex: 1; padding: 8px; border: 2px solid #ddd; border-radius: 8px;
+      background: #f5f5f5; color: #636e72; font-weight: bold; font-size: 13px;
+      cursor: pointer; transition: 0.2s;
+    }
+    .mode-btn.active {
+      background: var(--main-color); color: white; border-color: var(--main-color);
+    }
+
+    /* 그림 그리기 캔버스 */
+    .draw-toolbar {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;
+    }
+    .draw-color {
+      width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+      border: 2px solid #ddd; transition: 0.15s;
+    }
+    .draw-color:hover { transform: scale(1.15); }
+    .draw-color.selected { border-color: #2d3436; box-shadow: 0 0 0 2px white inset; }
+    #draw-canvas {
+      width: 100%; max-width: 440px; height: 260px;
+      border: 2px solid #ddd; border-radius: 8px; background: white;
+      touch-action: none; cursor: crosshair;
+      display: block; margin: 0 auto 12px auto;
+    }
+
     /* 포스트잇 디자인 선택 썸네일 목록 */
     .design-picker-label { font-size: 14px; font-weight: bold; color: #2d3436; margin-bottom: 8px; text-align: left; }
     .design-selector {
@@ -112,7 +142,17 @@
       border-left: 15px solid transparent; border-right: 15px solid transparent;
       border-top: 25px solid #d63031; z-index: 10;
     }
-    canvas { border-radius: 50%; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+    #roulette-canvas { border-radius: 50%; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+
+    /* 컨페티 애니메이션 */
+    .confetti-piece {
+      position: fixed; top: -10px; z-index: 9999; pointer-events: none;
+      animation: confetti-fall linear forwards;
+    }
+    @keyframes confetti-fall {
+      0%   { transform: translateY(0) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+    }
   </style>
 </head>
 <body>
@@ -135,7 +175,29 @@
 
     <div class="input-box">
       <input type="text" id="author-input" placeholder="작성자 이름 (예: 김철수)">
-      <textarea id="message-input" placeholder="축하 메시지를 남겨주세요!"></textarea>
+
+      <div class="letter-mode-toggle">
+        <button type="button" class="mode-btn active" id="mode-text-btn" onclick="setLetterMode('text')">✏️ 글로 쓰기</button>
+        <button type="button" class="mode-btn" id="mode-draw-btn" onclick="setLetterMode('draw')">🎨 그림으로 그리기</button>
+      </div>
+
+      <div id="text-mode-box">
+        <textarea id="message-input" placeholder="축하 메시지를 남겨주세요!"></textarea>
+      </div>
+
+      <div id="draw-mode-box" style="display:none;">
+        <div class="draw-toolbar">
+          <div class="draw-color selected" style="background:#2d3436;" onclick="setDrawColor('#2d3436', this)"></div>
+          <div class="draw-color" style="background:#e74c3c;" onclick="setDrawColor('#e74c3c', this)"></div>
+          <div class="draw-color" style="background:#f39c12;" onclick="setDrawColor('#f39c12', this)"></div>
+          <div class="draw-color" style="background:#27ae60;" onclick="setDrawColor('#27ae60', this)"></div>
+          <div class="draw-color" style="background:#2980b9;" onclick="setDrawColor('#2980b9', this)"></div>
+          <div class="draw-color" style="background:#8e44ad;" onclick="setDrawColor('#8e44ad', this)"></div>
+          <div class="draw-color" style="background:#e84393;" onclick="setDrawColor('#e84393', this)"></div>
+          <button type="button" class="btn" style="padding:6px 14px; font-size:13px; margin:0; background-color:#95a5a6;" onclick="clearCanvas()">🗑️ 지우기</button>
+        </div>
+        <canvas id="draw-canvas" width="440" height="260"></canvas>
+      </div>
 
       <div class="design-picker-label">🎨 포스트잇 디자인 선택:</div>
       <div id="design-selector" class="design-selector"></div>
@@ -149,6 +211,11 @@
     <button class="btn" style="background-color: #ea9b88;" onclick="switchSection('roulette-section')">
       🎁 룰렛 돌리러 가기 ➔
     </button>
+    <a href="https://claude.ai/new" target="_blank" style="text-decoration:none;">
+      <button class="btn" style="background-color: #d4a574;">
+        🤖 편지 평가하러 Claude로 가기 ➔
+      </button>
+    </a>
   </div>
 
 
@@ -330,20 +397,144 @@
       document.getElementById(sectionId).classList.add('active');
     }
 
+    /* ===================== 글쓰기 / 그림 모드 전환 ===================== */
+    let letterMode = 'text';
+
+    function setLetterMode(mode) {
+      letterMode = mode;
+      document.getElementById('mode-text-btn').classList.toggle('active', mode === 'text');
+      document.getElementById('mode-draw-btn').classList.toggle('active', mode === 'draw');
+      document.getElementById('text-mode-box').style.display = mode === 'text' ? 'block' : 'none';
+      document.getElementById('draw-mode-box').style.display = mode === 'draw' ? 'block' : 'none';
+    }
+
+    /* ===================== 그림판 로직 ===================== */
+    const drawCanvas = document.getElementById('draw-canvas');
+    const drawCtx = drawCanvas.getContext('2d');
+    let isDrawing = false;
+    let lastX = 0, lastY = 0;
+    let currentColor = '#2d3436';
+
+    drawCtx.lineWidth = 4;
+    drawCtx.lineCap = 'round';
+    drawCtx.lineJoin = 'round';
+
+    function getCanvasPos(e) {
+      const rect = drawCanvas.getBoundingClientRect();
+      const scaleX = drawCanvas.width / rect.width;
+      const scaleY = drawCanvas.height / rect.height;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+    }
+
+    function startDraw(e) {
+      isDrawing = true;
+      const pos = getCanvasPos(e);
+      lastX = pos.x;
+      lastY = pos.y;
+      /* 점 하나만 찍어도 보이도록 */
+      drawCtx.strokeStyle = currentColor;
+      drawCtx.beginPath();
+      drawCtx.moveTo(lastX, lastY);
+      drawCtx.lineTo(lastX + 0.1, lastY + 0.1);
+      drawCtx.stroke();
+    }
+
+    function moveDraw(e) {
+      if (!isDrawing) return;
+      e.preventDefault();
+      const pos = getCanvasPos(e);
+      drawCtx.strokeStyle = currentColor;
+      drawCtx.beginPath();
+      drawCtx.moveTo(lastX, lastY);
+      drawCtx.lineTo(pos.x, pos.y);
+      drawCtx.stroke();
+      lastX = pos.x;
+      lastY = pos.y;
+    }
+
+    function endDraw() {
+      isDrawing = false;
+    }
+
+    drawCanvas.addEventListener('mousedown', startDraw);
+    drawCanvas.addEventListener('mousemove', moveDraw);
+    drawCanvas.addEventListener('mouseup', endDraw);
+    drawCanvas.addEventListener('mouseleave', endDraw);
+    drawCanvas.addEventListener('touchstart', startDraw, { passive: false });
+    drawCanvas.addEventListener('touchmove', moveDraw, { passive: false });
+    drawCanvas.addEventListener('touchend', endDraw);
+
+    function setDrawColor(color, el) {
+      currentColor = color;
+      document.querySelectorAll('.draw-color').forEach(c => c.classList.remove('selected'));
+      el.classList.add('selected');
+    }
+
+    function clearCanvas() {
+      drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    }
+
+    /* 그림이 비어있는지 확인 */
+    function isCanvasBlank() {
+      const data = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height).data;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] !== 0) return false;
+      }
+      return true;
+    }
+
+    /* ===================== 컨페티 축하 효과 ===================== */
+    function launchConfetti() {
+      const colors = ['#ff7675', '#74b9ff', '#55efc4', '#ffeaa7', '#a29bfe', '#fd79a8', '#fab1a0'];
+      const shapes = ['50%', '2px'];
+      for (let i = 0; i < 90; i++) {
+        const piece = document.createElement('div');
+        piece.className = 'confetti-piece';
+        const size = Math.random() * 6 + 6;
+        piece.style.left = Math.random() * 100 + 'vw';
+        piece.style.width = size + 'px';
+        piece.style.height = size + 'px';
+        piece.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+        piece.style.borderRadius = shapes[Math.floor(Math.random() * shapes.length)];
+        piece.style.animationDuration = (Math.random() * 1.5 + 2) + 's';
+        piece.style.animationDelay = (Math.random() * 0.3) + 's';
+        document.body.appendChild(piece);
+        setTimeout(() => piece.remove(), 4000);
+      }
+    }
+
     /* [Supabase DB] 메시지 저장하기 */
     async function addMessage() {
       const month = document.getElementById('month-select').value;
       const author = document.getElementById('author-input').value.trim();
-      const message = document.getElementById('message-input').value.trim();
 
-      if (!author || !message) {
-        alert("이름과 메시지를 모두 입력해주세요!");
+      if (!author) {
+        alert("이름을 입력해주세요!");
         return;
+      }
+
+      let insertData = { month, author, message: '', bg_image: selectedDesign, drawing_data: null };
+
+      if (letterMode === 'text') {
+        const message = document.getElementById('message-input').value.trim();
+        if (!message) {
+          alert("축하 메시지를 입력해주세요!");
+          return;
+        }
+        insertData.message = message;
+      } else {
+        if (isCanvasBlank()) {
+          alert("그림을 그려주세요!");
+          return;
+        }
+        insertData.drawing_data = drawCanvas.toDataURL('image/png');
       }
 
       const { error } = await supabaseClient
         .from('messages')
-        .insert([{ month, author, message, bg_image: selectedDesign }]);
+        .insert([insertData]);
 
       if (error) {
         alert("메시지 저장 중 오류가 발생했습니다: " + error.message);
@@ -351,8 +542,11 @@
         return;
       }
 
+      launchConfetti();
+
       document.getElementById('author-input').value = '';
       document.getElementById('message-input').value = '';
+      clearCanvas();
       loadMessages();
     }
 
@@ -384,9 +578,14 @@
         postit.className = 'postit';
         postit.style.backgroundImage = `url('${item.bg_image}')`;
         postit.style.backgroundColor = '#ffffff';
+
+        const contentHtml = item.drawing_data
+          ? `<img src="${item.drawing_data}" style="width:100%; height:75px; object-fit:contain;">`
+          : `<div class="msg">${item.message}</div>`;
+
         postit.innerHTML = `
           <button class="delete-btn" onclick="deleteMessage(${item.id})">&times;</button>
-          <div class="msg">${item.message}</div>
+          ${contentHtml}
           <div class="author">- ${item.author} -</div>
         `;
         board.appendChild(postit);
