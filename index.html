@@ -153,6 +153,43 @@
       0%   { transform: translateY(0) rotate(0deg); opacity: 1; }
       100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
     }
+        /* 사다리타기 */
+    .ladder-wrap { width: min(480px, 94vw); margin: 20px auto 10px; }
+    .ladder-row { display: flex; }
+    .ladder-cell {
+      flex: 1; padding: 0 4px; display: flex; flex-direction: column;
+      align-items: center; gap: 6px;
+    }
+    .ladder-cell input {
+      width: 100%; padding: 8px 4px; border: 2px solid #ddd; border-radius: 8px;
+      text-align: center; font-weight: bold; font-size: 14px;
+    }
+    .ladder-cell .btn { margin: 0; padding: 6px 10px; font-size: 13px; }
+    .ladder-cell .btn:disabled { opacity: 0.5; cursor: default; transform: none; }
+    #ladder-canvas {
+      width: 100%; height: auto; background: white; border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1); display: block; margin: 8px 0;
+    }
+    .ladder-prize {
+      width: 100%; min-height: 44px; padding: 8px 4px; border-radius: 8px;
+      background: #ffeaa7; font-weight: bold; font-size: 14px; color: #2d3436;
+      display: flex; align-items: center; justify-content: center;
+      word-break: keep-all; transition: 0.3s;
+    }
+    .ladder-prize.revealed { background: #55efc4; transform: scale(1.06); }
+    .ladder-result {
+      max-width: 480px; margin: 10px auto; text-align: left;
+      font-weight: bold; font-size: 16px; line-height: 1.8;
+    }
+    .bounce{
+      display: block; width: 120px; height: auto;
+margin:0 auto 10px; 
+animation: bounce 1s ease-in-out infinite;
+}
+@keyframes bounce {
+      0%, 100% { transform: translateY(0) scale(1, 1); }
+      50%      { transform: translateY(-22px) scale(0.96, 1.04); }
+    }
   </style>
 </head>
 <body>
@@ -208,8 +245,11 @@
     <div id="board" class="board"></div>
 
     <br>
-    <button class="btn" style="background-color: #ea9b88;" onclick="switchSection('roulette-section')">
+       <button class="btn" style="background-color: #ea9b88;" onclick="switchSection('roulette-section')">
       🎁 룰렛 돌리러 가기 ➔
+    </button>
+    <button class="btn" style="background-color: #a29bfe;" onclick="switchSection('ladder-section')">
+      🪜 사다리 타러 가기 ➔
     </button>
     <a href="https://claude.ai/new" target="_blank" style="text-decoration:none;">
       <button class="btn" style="background-color: #d4a574;">
@@ -234,7 +274,25 @@
       ⬅️ 롤링페이퍼로 돌아가기
     </button>
   </div>
+  <!-- ================= 2. 사다리타기 화면 ================= -->
+  <div id="ladder-section" class="section">
+  <h1>🪜 선물 뽑기 사다리타기</h1>    <img src="pigchick.png" class="bounce" alt="">
 
+
+    <div class="ladder-wrap">
+      <div class="ladder-row" id="ladder-top"></div>
+      <canvas id="ladder-canvas" width="480" height="360"></canvas>
+      <div class="ladder-row" id="ladder-bottom"></div>
+    </div>
+
+    <div id="ladder-result" class="ladder-result"></div>
+
+    <button class="btn" style="background-color:#00b894;" onclick="initLadder()">🔄 새 사다리 만들기</button>
+    <br>
+    <button class="btn" style="background-color: #74b9ff;" onclick="switchSection('rolling-section')">
+      ⬅️ 롤링페이퍼로 돌아가기
+    </button>
+  </div>
 
   <script>
     /* Supabase 연결 설정 */
@@ -303,6 +361,7 @@
       initMonthSelect();
       onMonthChange();
       drawRoulette();
+        initLadder();   
       subscribeRealtime();
     };
 
@@ -687,6 +746,227 @@
         canvas.style.transform = `rotate(${actualDeg}deg)`;
         isSpinning = false;
       }, 4000);
+    }
+        /* ===================== 사다리타기 ===================== */
+    const ladderPrizes = ["킨더조이", "두쫀쿠", "abc초콜렛", "시크릿기프트"]; // ← 선물 4개 (여기서 수정하세요)
+    const LADDER_COLS = 4;
+    const LADDER_ROWS = 9;
+    const LADDER_W = 480, LADDER_H = 360;
+    const LADDER_TOP = 10, LADDER_BOTTOM = 350;
+    const ladderColX = [60, 180, 300, 420];
+    const ladderColors = ['#e74c3c', '#2980b9', '#27ae60', '#f39c12'];
+
+    const ladderCanvas = document.getElementById('ladder-canvas');
+    const lctx = ladderCanvas.getContext('2d');
+
+    let ladderRungs = [];
+    let ladderPrizeOrder = [];
+    let ladderPlayed = [];
+    let ladderPaths = [];
+    let ladderBusy = false;
+
+    function ladderRowY(r) {
+      return 45 + r * (270 / (LADDER_ROWS - 1));
+    }
+
+    /* 새 사다리 만들기 (가로줄·선물 위치 랜덤) */
+    function initLadder() {
+      ladderBusy = false;
+      ladderPlayed = [false, false, false, false];
+      ladderPaths = [null, null, null, null];
+
+      ladderRungs = [];
+      for (let r = 0; r < LADDER_ROWS; r++) {
+        const row = [false, false, false];
+        for (let c = 0; c < LADDER_COLS - 1; c++) {
+          if (c > 0 && row[c - 1]) continue;      // 붙어있는 가로줄 금지
+          if (Math.random() < 0.55) row[c] = true;
+        }
+        ladderRungs.push(row);
+      }
+
+      ladderPrizeOrder = [...ladderPrizes];
+      for (let i = ladderPrizeOrder.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ladderPrizeOrder[i], ladderPrizeOrder[j]] = [ladderPrizeOrder[j], ladderPrizeOrder[i]];
+      }
+
+      const top = document.getElementById('ladder-top');
+      const bottom = document.getElementById('ladder-bottom');
+      top.innerHTML = '';
+      bottom.innerHTML = '';
+
+      for (let i = 0; i < LADDER_COLS; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'ladder-cell';
+        cell.innerHTML = `
+          <input type="text" id="ladder-name-${i}" placeholder="이름 ${i + 1}" maxlength="6">
+          <button class="btn" id="ladder-btn-${i}" style="background-color:${ladderColors[i]};" onclick="startLadder(${i})">▶ 시작</button>
+        `;
+        top.appendChild(cell);
+
+        const prizeCell = document.createElement('div');
+        prizeCell.className = 'ladder-cell';
+        prizeCell.innerHTML = `<div class="ladder-prize" id="ladder-prize-${i}">❓</div>`;
+        bottom.appendChild(prizeCell);
+      }
+
+      document.getElementById('ladder-result').innerHTML = '';
+      drawLadder(-1, 0);
+    }
+
+    /* 출발 칸에서 시작한 사람이 지나가는 경로 계산 */
+    function buildLadderPath(startCol) {
+      let c = startCol;
+      const pts = [{ x: ladderColX[c], y: LADDER_TOP }];
+      for (let r = 0; r < LADDER_ROWS; r++) {
+        const y = ladderRowY(r);
+        pts.push({ x: ladderColX[c], y });
+        if (c < LADDER_COLS - 1 && ladderRungs[r][c]) {
+          c++;
+          pts.push({ x: ladderColX[c], y });
+        } else if (c > 0 && ladderRungs[r][c - 1]) {
+          c--;
+          pts.push({ x: ladderColX[c], y });
+        }
+      }
+      pts.push({ x: ladderColX[c], y: LADDER_BOTTOM });
+      return { points: pts, endCol: c };
+    }
+
+    function pathLength(points) {
+      let sum = 0;
+      for (let i = 1; i < points.length; i++) {
+        sum += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+      }
+      return sum;
+    }
+
+    /* 경로를 maxDist 만큼만 그리고 끝점(머리) 위치 반환 */
+    function drawPathPart(points, maxDist, color) {
+      lctx.strokeStyle = color;
+      lctx.lineWidth = 6;
+      lctx.beginPath();
+      lctx.moveTo(points[0].x, points[0].y);
+      let remain = maxDist;
+      let head = points[0];
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (remain >= len) {
+          lctx.lineTo(b.x, b.y);
+          remain -= len;
+          head = b;
+        } else {
+          const t = len === 0 ? 0 : remain / len;
+          head = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+          lctx.lineTo(head.x, head.y);
+          break;
+        }
+      }
+      lctx.stroke();
+      return head;
+    }
+
+    function drawLadder(activeIndex, dist) {
+      lctx.clearRect(0, 0, LADDER_W, LADDER_H);
+      lctx.lineCap = 'round';
+      lctx.lineJoin = 'round';
+
+      /* 사다리 뼈대 */
+      lctx.strokeStyle = '#b2bec3';
+      lctx.lineWidth = 5;
+      for (let c = 0; c < LADDER_COLS; c++) {
+        lctx.beginPath();
+        lctx.moveTo(ladderColX[c], LADDER_TOP);
+        lctx.lineTo(ladderColX[c], LADDER_BOTTOM);
+        lctx.stroke();
+      }
+      for (let r = 0; r < LADDER_ROWS; r++) {
+        for (let c = 0; c < LADDER_COLS - 1; c++) {
+          if (ladderRungs[r][c]) {
+            lctx.beginPath();
+            lctx.moveTo(ladderColX[c], ladderRowY(r));
+            lctx.lineTo(ladderColX[c + 1], ladderRowY(r));
+            lctx.stroke();
+          }
+        }
+      }
+
+      /* 이미 끝난 사람들의 경로 */
+      for (let i = 0; i < LADDER_COLS; i++) {
+        if (ladderPaths[i] && i !== activeIndex) {
+          drawPathPart(ladderPaths[i].points, Infinity, ladderColors[i]);
+        }
+      }
+
+      /* 지금 달리는 사람 */
+      if (activeIndex >= 0) {
+        const head = drawPathPart(ladderPaths[activeIndex].points, dist, ladderColors[activeIndex]);
+        lctx.fillStyle = ladderColors[activeIndex];
+        lctx.strokeStyle = 'white';
+        lctx.lineWidth = 3;
+        lctx.beginPath();
+        lctx.arc(head.x, head.y, 9, 0, Math.PI * 2);
+        lctx.fill();
+        lctx.stroke();
+      }
+    }
+
+    /* 개별 시작 */
+    function startLadder(i) {
+      if (ladderBusy || ladderPlayed[i]) return;
+      ladderBusy = true;
+      ladderPlayed[i] = true;
+
+      const nameInput = document.getElementById(`ladder-name-${i}`);
+      const name = nameInput.value.trim() || `참가자${i + 1}`;
+      nameInput.value = name;
+      nameInput.disabled = true;
+
+      for (let k = 0; k < LADDER_COLS; k++) {
+        document.getElementById(`ladder-btn-${k}`).disabled = true;
+      }
+      document.getElementById(`ladder-btn-${i}`).innerText = '내려가는 중...';
+
+      const path = buildLadderPath(i);
+      ladderPaths[i] = path;
+      const total = pathLength(path.points);
+      const speed = 260;                       // 숫자를 줄이면 더 천천히 (긴장감↑)
+      const startTime = performance.now();
+
+      function step(now) {
+        const dist = Math.min(((now - startTime) / 1000) * speed, total);
+        drawLadder(i, dist);
+        if (dist < total) {
+          requestAnimationFrame(step);
+        } else {
+          finishLadder(i, name, path.endCol);
+        }
+      }
+      requestAnimationFrame(step);
+    }
+
+    function finishLadder(i, name, endCol) {
+      drawLadder(-1, 0);
+
+      const prizeEl = document.getElementById(`ladder-prize-${endCol}`);
+      prizeEl.innerText = ladderPrizeOrder[endCol];
+      prizeEl.classList.add('revealed');
+
+      document.getElementById(`ladder-btn-${i}`).innerText = '완료 ✅';
+
+      const line = document.createElement('div');
+      line.style.color = ladderColors[i];
+      line.textContent = `🎉 ${name} → ${ladderPrizeOrder[endCol]} 당첨!`;
+      document.getElementById('ladder-result').appendChild(line);
+
+      if (typeof launchConfetti === 'function') launchConfetti();
+
+      ladderBusy = false;
+      for (let k = 0; k < LADDER_COLS; k++) {
+        if (!ladderPlayed[k]) document.getElementById(`ladder-btn-${k}`).disabled = false;
+      }
     }
   </script>
 
